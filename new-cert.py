@@ -7,12 +7,12 @@ def main():
 
     logger = cmn.get_logger()
     cmn.bind_readline()
+
     ca_dir = cmn.get_ca_dir()
 
-    cmn.set_completer(cmn.service_name_completer)
-    service_name = input('Service name: ').strip()
+    with cmn.completer_ctx(cmn.service_name_completer):
+        service_name = input('Service name: ').strip()
     cmn.validate_service_name(service_name)
-    cmn.set_empty_completer()
 
     service_dir = ca_dir / service_name
     create_service_dir = False
@@ -40,6 +40,8 @@ def main():
         logger.info('Using existing service key')
     else:
         generate_new_key = True
+
+    cmn.set_completer(cmn.history_completer)
 
     cert_params = cmn.get_cert_common_params()
     cert_params.country = cmn.confirm('Country', cert_params.country)

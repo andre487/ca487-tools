@@ -23,7 +23,7 @@ def main():
         case '.csr':
             sp.check_call(['openssl', 'req', '-in', file_path, '-verify', '-text', '-noout'])
         case '.crt':
-            sp.check_call(['openssl', 'x509', '-in', file_path, '-ext', 'extendedKeyUsage', '-text', '-noout'])
+            sp.check_call(['openssl', 'x509', '-in', file_path, '-text', '-noout'])
         case other:
             raise cmn.Ca487Error(f'Unknown extension: {other}')
 

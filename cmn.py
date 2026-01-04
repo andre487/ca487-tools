@@ -1,3 +1,5 @@
+import atexit
+import contextlib
 import dataclasses
 import functools
 import ipaddress
@@ -86,9 +88,23 @@ def require_openssl():
 def bind_readline():
     readline.parse_and_bind('tab: complete')
     readline.parse_and_bind('bind ^I rl_complete')
+    set_empty_completer()
 
-    readline.set_history_length(1000)
-    readline.write_history_file(os.path.join(os.path.dirname(os.path.realpath(__file__)), '.history'))
+    history_file = os.path.join(os.path.dirname(os.path.realpath(__file__)), '.history')
+    readline.set_history_length(2000)
+    if os.path.exists(history_file):
+        try:
+            readline.read_history_file(history_file)
+        except OSError as e:
+            logger.warning('Could not read history file: %s', e)
+
+    def write_history():
+        try:
+            readline.write_history_file(history_file)
+        except OSError as e:
+            logger.warning('Could not write history file: %s', e)
+
+    atexit.register(write_history)
 
 
 def set_completer(func):
@@ -97,6 +113,14 @@ def set_completer(func):
 
 def set_empty_completer():
     readline.set_completer(empty_completer)
+
+
+@contextlib.contextmanager
+def completer_ctx(func):
+    old_completer = readline.get_completer()
+    set_completer(func)
+    yield
+    set_completer(old_completer)
 
 
 def empty_completer(_text, _state):
@@ -118,24 +142,39 @@ def service_name_completer(text, state):
         return None
 
 
+def history_completer(text, state):
+    if text == '' or state >= readline.get_current_history_length():
+        return None
+
+    pos = 0
+    for i in range(readline.get_current_history_length()):
+        hist_item = readline.get_history_item(i)
+        if hist_item.startswith(text):
+            if pos == state:
+                return hist_item
+            pos += 1
+    return None
+
+
 def confirm(message, default=''):
-    set_empty_completer()
-    res = input(message + f' [{default}]: ').strip()
-    if res == '':
-        return default
-    return res
+    with completer_ctx(empty_completer):
+        set_empty_completer()
+        res = input(message + f' [{default}]: ').strip()
+        if res == '':
+            return default
+        return res
 
 
 def confirm_yn(message, default=False):
-    set_empty_completer()
-    suffix = ' [y/N]: '
-    if default:
-        suffix = ' [Y/n]: '
+    with completer_ctx(empty_completer):
+        suffix = ' [y/N]: '
+        if default:
+            suffix = ' [Y/n]: '
 
-    ans = input(message + suffix).strip().lower()
-    if ans == '' and default:
-        ans = 'y'
-    return ans == 'y'
+        ans = input(message + suffix).strip().lower()
+        if ans == '' and default:
+            ans = 'y'
+        return ans == 'y'
 
 
 def validate_service_name(service_name):
@@ -203,5 +242,11 @@ def issue_new_cert(ca_key_file, ca_cert_file, days, csr_file, crt_file):
         '-in', csr_file, '-CA', ca_cert_file, '-CAkey', ca_key_file,
         '-CAcreateserial',
         '-sha256', '-days', days,
+        '-copy_extensions', 'copy',
         '-out', crt_file,
     ])
+
+    # Create CA bundle
+    crt_content = crt_file.read_text().strip()
+    ca_crt_file = get_root_cert().read_text().strip()
+    crt_file.write_text(f'{crt_content}\n{ca_crt_file}\n')
